@@ -71,8 +71,8 @@ export function LoginPage() {
             Plan, validate, and launch compliant enrollment campaigns in minutes.
           </h1>
           <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-            EDMO 360 unites AI-assisted campaign planning, channel budget modeling, offline &amp;
-            OpenRouter copy generation, automated higher-ed compliance checks, and immutable audit
+            EDMO 360 unites AI-assisted campaign planning, channel budget modeling, Google Gemini
+            &amp; offline copy generation, automated higher-ed compliance checks, and immutable audit
             governance in one modern workspace.
           </p>
 

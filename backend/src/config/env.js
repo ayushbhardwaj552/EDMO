@@ -16,8 +16,7 @@ export const env = {
   jwtSecret: jwtSecret || 'edmo-360-dev-secret-change-in-production-9f8e7d6c5b4a',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
-  openRouterApiKey: process.env.OPENROUTER_API_KEY || '',
-  openRouterModel: process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
-  openRouterBaseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   textGeneratorProvider: process.env.TEXT_GENERATOR_PROVIDER || 'auto',
 };

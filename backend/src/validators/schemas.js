@@ -82,7 +82,7 @@ export const rejectAssetSchema = z.object({
 });
 
 export const generateAssetsSchema = z.object({
-  provider: z.enum(['auto', 'template', 'openrouter']).optional().default('auto'),
+  provider: z.enum(['auto', 'template', 'gemini']).optional().default('auto'),
 });
 
 export const launchCampaignSchema = z.object({

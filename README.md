@@ -16,8 +16,8 @@ EDMO 360 is a full-stack, JavaScript-only B2B SaaS application built for plannin
 - **Recommendation Engine:** Generates 6 tailored channel options (Meta Ads, LinkedIn Ads, Google Search Ads, Retargeting, Organic Social Media, Email Marketing) with live CPR/registration calculations, safe zero-division guards, editable budgets, remaining budget tracker, and backend-validated plan approval.
 - **Draft Generation Studio:** Generates assets for every selected channel plus a Landing Page and Registration Form. Supports view, edit, save, regenerate, approve, and reject — all persisted in MongoDB.
 - **Unified TextGenerator Architecture:**
-  - `TemplateGenerator` (default, 100% offline, deterministic, zero API keys required).
-  - `LLMGenerator` (optional OpenRouter integration via `OPENROUTER_API_KEY`, with automatic timeout handling and graceful fallback to `TemplateGenerator`).
+  - `GeminiGenerator` (exclusive external AI provider via official `@google/genai` SDK, using `GEMINI_API_KEY` and `GEMINI_MODEL`, with timeout/rate-limit/quota handling and transparent fallback).
+  - `TemplateGenerator` (mandatory offline fallback, 100% deterministic, zero API keys required).
 - **Server-Side Compliance Engine:**
   - Strict Google Search Ads limits (headline ≤ 30 chars, description ≤ 90 chars).
   - Case-insensitive prohibited claims detection (guaranteed admission, scholarships, employment, salary, academic outcomes).
@@ -69,7 +69,7 @@ flowchart LR
     COMP["Compliance Engine"]
     TG["TextGenerator Factory"]
     TMPL["TemplateGenerator (Offline)"]
-    LLM["LLMGenerator (OpenRouter)"]
+    GEMINI["GeminiGenerator (@google/genai)"]
     AUDIT["Immutable Audit Service"]
   end
 
@@ -80,7 +80,7 @@ flowchart LR
   CTRL --> COMP
   CTRL --> TG
   TG --> TMPL
-  TG -. optional .-> LLM
+  TG -. primary when configured .-> GEMINI
   CTRL --> AUDIT
   CTRL --> DB
   AUDIT --> DB
@@ -150,9 +150,9 @@ MONGODB_URI=mongodb://127.0.0.1:27017/edmo360
 JWT_SECRET=replace-with-a-strong-random-secret-key-min-32-chars
 JWT_EXPIRES_IN=7d
 CLIENT_URL=http://localhost:5173
-OPENROUTER_API_KEY=
-OPENROUTER_MODEL=openai/gpt-4o-mini
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+# Google Gemini API Integration (falls back to offline TemplateGenerator if unset)
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
 TEXT_GENERATOR_PROVIDER=auto
 ```
 
@@ -202,14 +202,14 @@ npm test
 - Registration form email consent enforcement
 - Approval reset on asset edit and regenerate, plus plan invalidation & stale-asset cleanup on brief/channel/budget edits
 - Launch blocked on pending assets, atomic single-launch concurrency guard (`[200, 409]`), and duplicate launch prevention
-- Offline `TemplateGenerator` compliance, `LLMGenerator` fallback on API failure (`fallbackUsed: true`), and `AuditLog` immutability
+- Offline `TemplateGenerator` compliance, `GeminiGenerator` fallback on rate-limit/API/JSON errors (`fallbackUsed: true`), and `AuditLog` immutability
 
 ---
 
 ## Deployment Instructions
 
 1. **Database (MongoDB Atlas):** Create a free M0 cluster, create a database user, allow network access (`0.0.0.0/0` for Render), and copy the connection string.
-2. **Backend (Render):** Connect the repo using the included `render.yaml`. Set `MONGODB_URI`, `CLIENT_URL` (your Vercel URL), and optionally `OPENROUTER_API_KEY`.
+2. **Backend (Render):** Connect the repo using the included `render.yaml`. Set `MONGODB_URI`, `CLIENT_URL` (your Vercel URL), and optionally `GEMINI_API_KEY` + `GEMINI_MODEL`.
 3. **Frontend (Vercel):** Import the repo with Root Directory set to `frontend`, add `VITE_API_URL=https://<your-render-app>.onrender.com/api`. `frontend/vercel.json` handles SPA rewrites.
 
 ---

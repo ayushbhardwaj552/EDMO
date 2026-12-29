@@ -12,7 +12,7 @@ import { AuditLog } from '../src/models/AuditLog.js';
 import { ROLES, ASSET_STATUSES, CAMPAIGN_STATUSES } from '../src/config/constants.js';
 import { validateAssetCompliance } from '../src/services/complianceEngine.js';
 import { TemplateGenerator } from '../src/services/textGenerator/TemplateGenerator.js';
-import { LLMGenerator } from '../src/services/textGenerator/LLMGenerator.js';
+import { GeminiGenerator } from '../src/services/textGenerator/GeminiGenerator.js';
 import { calculateEstimatedRegistrations } from '../src/services/recommendationEngine.js';
 
 let mongoServer;
@@ -580,21 +580,71 @@ describe('EDMO 360 — Approval Reset, Launch & Audit Logging', () => {
     expect(landingCheck.issues.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('24. LLMGenerator falls back to TemplateGenerator on API error and sets fallbackUsed', async () => {
-    const originalFetch = global.fetch;
-    global.fetch = async () => ({ ok: false, status: 500 });
-    try {
-      const llm = new LLMGenerator({ apiKey: 'test-fake-key-123' });
-      const out = await llm.generateAsset({
-        assetType: 'google_search_ad',
-        brief: sampleBrief,
-      });
-      expect(out.provider).toBe('template');
-      expect(out.fallbackUsed).toBe(true);
-      expect(out.content.headline.length).toBeLessThanOrEqual(30);
-    } finally {
-      global.fetch = originalFetch;
-    }
+  it('24. GeminiGenerator falls back to TemplateGenerator on rate-limit and invalid JSON, and sanitizes valid output', async () => {
+    const rateLimitClient = {
+      models: {
+        generateContent: async () => {
+          const err = new Error('Quota exceeded: RESOURCE_EXHAUSTED');
+          err.status = 429;
+          throw err;
+        },
+      },
+    };
+    const geminiRate = new GeminiGenerator({
+      apiKey: 'fake-key',
+      client: rateLimitClient,
+    });
+    const outRate = await geminiRate.generateAsset({
+      assetType: 'google_search_ad',
+      brief: sampleBrief,
+    });
+    expect(outRate.provider).toBe('template');
+    expect(outRate.fallbackUsed).toBe(true);
+    expect(outRate.fallbackReason).toBe('rate_limit_or_quota');
+    expect(outRate.content.headline.length).toBeLessThanOrEqual(30);
+
+    const badJsonClient = {
+      models: {
+        generateContent: async () => ({ text: 'not valid json {{{' }),
+      },
+    };
+    const geminiBad = new GeminiGenerator({
+      apiKey: 'fake-key',
+      client: badJsonClient,
+    });
+    const outBad = await geminiBad.generateAsset({
+      assetType: 'meta_ad',
+      brief: sampleBrief,
+    });
+    expect(outBad.provider).toBe('template');
+    expect(outBad.fallbackUsed).toBe(true);
+
+    const validClient = {
+      models: {
+        generateContent: async () => ({
+          text: JSON.stringify({
+            formTitle: 'Gemini Enhanced Form',
+            hasEmailConsent: false,
+            fields: [],
+            extraInjectedKey: 'should-be-dropped',
+          }),
+        }),
+      },
+    };
+    const geminiOk = new GeminiGenerator({
+      apiKey: 'fake-key',
+      client: validClient,
+    });
+    const outOk = await geminiOk.generateAsset({
+      assetType: 'registration_form',
+      brief: sampleBrief,
+    });
+    expect(outOk.provider).toBe('gemini');
+    expect(outOk.fallbackUsed).toBe(false);
+    expect(outOk.content.formTitle).toBe('Gemini Enhanced Form');
+    expect(outOk.content.hasEmailConsent).toBe(true);
+    expect(outOk.content.fields.length).toBeGreaterThan(0);
+    expect(outOk.content.extraInjectedKey).toBeUndefined();
   });
 
   it('25. Admissions Advisor receives 403 across EVERY planner, analytics, audit, and team endpoint', async () => {

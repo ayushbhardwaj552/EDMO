@@ -110,11 +110,18 @@ export async function generateCampaignAssets(req, res, next) {
     await CampaignAsset.deleteMany({ campaign: campaign._id });
 
     const createdAssets = [];
+    let anyFallback = false;
+    let fallbackReason = null;
     for (const item of queue) {
       const generated = await generator.generateAsset({
         assetType: item.assetType,
         brief,
       });
+
+      if (generated.fallbackUsed) {
+        anyFallback = true;
+        fallbackReason = generated.fallbackReason || fallbackReason;
+      }
 
       const compliance = validateAssetCompliance(item.assetType, generated.content);
 
@@ -139,19 +146,29 @@ export async function generateCampaignAssets(req, res, next) {
     campaign.status = CAMPAIGN_STATUSES.ASSETS_GENERATED;
     await campaign.save();
 
+    const usedProviders = [...new Set(createdAssets.map((a) => a.generatorProvider))];
+    const effectiveProvider = usedProviders.length === 1 ? usedProviders[0] : usedProviders.join(',');
+
     await logAudit({
       user: req.user,
       action: AUDIT_ACTIONS.ASSETS_GENERATED,
       campaignId: campaign._id,
       metadata: {
         count: createdAssets.length,
-        provider: generator.providerName,
+        provider: effectiveProvider,
+        fallbackUsed: anyFallback,
+        ...(fallbackReason ? { fallbackReason } : {}),
       },
     });
 
     res.status(201).json({
       success: true,
-      message: `${createdAssets.length} assets generated using ${createdAssets[0]?.generatorProvider || 'template'} generator.`,
+      message: anyFallback
+        ? `${createdAssets.length} assets generated using offline template fallback (Gemini unavailable: ${fallbackReason}).`
+        : `${createdAssets.length} assets generated using ${effectiveProvider} generator.`,
+      provider: effectiveProvider,
+      fallbackUsed: anyFallback,
+      ...(fallbackReason ? { fallbackReason } : {}),
       data: createdAssets,
     });
   } catch (err) {
@@ -276,8 +293,11 @@ export async function regenerateAsset(req, res, next) {
     res.json({
       success: true,
       message: wasApproved
-        ? 'Asset regenerated. Previous approval has been reset.'
-        : 'Asset regenerated successfully.',
+        ? `Asset regenerated using ${generated.provider}. Previous approval has been reset.`
+        : `Asset regenerated using ${generated.provider} successfully.`,
+      provider: generated.provider,
+      fallbackUsed: Boolean(generated.fallbackUsed),
+      ...(generated.fallbackReason ? { fallbackReason: generated.fallbackReason } : {}),
       data: asset,
     });
   } catch (err) {

@@ -260,7 +260,7 @@ export function AppShell({ children }) {
                       <div className="rounded-lg bg-slate-50 p-2.5">
                         <p className="font-medium text-slate-800">Offline Generator Ready</p>
                         <p className="mt-0.5 text-[11px] text-slate-500">
-                          TemplateGenerator works with zero API keys; OpenRouter activates automatically if configured.
+                          TemplateGenerator works with zero API keys; Google Gemini activates automatically when configured.
                         </p>
                       </div>
                     </div>

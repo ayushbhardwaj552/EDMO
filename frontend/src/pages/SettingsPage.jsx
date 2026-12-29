@@ -72,7 +72,7 @@ export function SettingsPage() {
               <CardTitle>TextGenerator Architecture</CardTitle>
             </div>
             <CardDescription>
-              Unified interface with offline TemplateGenerator and optional OpenRouter LLM fallback
+              Unified interface with Google Gemini (@google/genai) and offline TemplateGenerator fallback
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
@@ -83,14 +83,14 @@ export function SettingsPage() {
               </Badge>
             </div>
             <div className="flex justify-between py-2 border-b border-slate-100">
-              <span className="text-slate-500">OpenRouter API Key</span>
-              <Badge variant={tg?.openRouterConfigured ? 'success' : 'neutral'}>
-                {tg?.openRouterConfigured ? 'Configured (Server-side)' : 'Not Set — Using Offline Fallback'}
+              <span className="text-slate-500">Gemini API Key</span>
+              <Badge variant={tg?.geminiConfigured ? 'success' : 'neutral'}>
+                {tg?.geminiConfigured ? 'Configured (Server-side)' : 'Not Set — Using Offline Fallback'}
               </Badge>
             </div>
             <div className="flex justify-between py-2 border-b border-slate-100">
               <span className="text-slate-500">Configured Model</span>
-              <span className="font-mono text-[11px] text-slate-700">{tg?.openRouterModel}</span>
+              <span className="font-mono text-[11px] text-slate-700">{tg?.geminiModel}</span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-slate-500">Offline Template Fallback</span>

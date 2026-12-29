@@ -63,7 +63,7 @@ const campaignAssetSchema = new mongoose.Schema(
     },
     generatorProvider: {
       type: String,
-      enum: ['template', 'openrouter'],
+      enum: ['template', 'gemini'],
       default: 'template',
     },
     version: {

@@ -9,6 +9,7 @@ import {
   generateChannelRecommendations,
   calculateEstimatedRegistrations,
 } from '../services/recommendationEngine.js';
+import { GeminiGenerator } from '../services/textGenerator/GeminiGenerator.js';
 import { logAudit } from '../services/auditService.js';
 import { supportsTransactions } from '../config/db.js';
 
@@ -57,10 +58,28 @@ export async function createCampaign(req, res, next) {
       opts
     );
 
-    // Automatically generate initial channel recommendations
+    // Automatically generate initial channel recommendations (Gemini-enriched when available)
     const recInputs = generateChannelRecommendations(brief);
+    const gemini = new GeminiGenerator();
+    const recEnrich = gemini.isConfigured()
+      ? await gemini.enrichRecommendations(brief, recInputs)
+      : { enriched: null, provider: 'template', fallbackUsed: true, fallbackReason: 'missing_api_key' };
+
+    const mergedRecInputs = recInputs.map((r) => {
+      const ai = recEnrich.enriched?.[r.channelKey];
+      if (!ai || typeof ai !== 'object') return r;
+      return {
+        ...r,
+        reason: typeof ai.reason === 'string' && ai.reason.trim() ? ai.reason.trim() : r.reason,
+        targetAudience:
+          typeof ai.targetAudience === 'string' && ai.targetAudience.trim()
+            ? ai.targetAudience.trim()
+            : r.targetAudience,
+      };
+    });
+
     const recommendations = await Recommendation.insertMany(
-      recInputs.map((r) => ({ ...r, campaign: campaign._id })),
+      mergedRecInputs.map((r) => ({ ...r, campaign: campaign._id })),
       opts
     );
 
@@ -95,7 +114,11 @@ export async function createCampaign(req, res, next) {
       user: req.user,
       action: AUDIT_ACTIONS.RECOMMENDATIONS_GENERATED,
       campaignId: campaign._id,
-      metadata: { count: recommendations.length },
+      metadata: {
+        count: recommendations.length,
+        provider: recEnrich.provider,
+        fallbackUsed: Boolean(recEnrich.fallbackUsed),
+      },
       session,
     });
 
@@ -104,6 +127,8 @@ export async function createCampaign(req, res, next) {
     res.status(201).json({
       success: true,
       message: 'Campaign brief created and recommendations generated.',
+      recommendationProvider: recEnrich.provider,
+      fallbackUsed: Boolean(recEnrich.fallbackUsed),
       data: {
         campaign,
         brief,

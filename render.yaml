@@ -19,9 +19,9 @@ services:
         value: 7d
       - key: CLIENT_URL
         sync: false
-      - key: OPENROUTER_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
-      - key: OPENROUTER_MODEL
-        value: openai/gpt-4o-mini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
       - key: TEXT_GENERATOR_PROVIDER
         value: auto
