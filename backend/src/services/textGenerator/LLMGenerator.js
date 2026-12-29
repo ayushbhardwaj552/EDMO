@@ -21,9 +21,34 @@ export class LLMGenerator extends TextGenerator {
     return Boolean(this.apiKey && this.apiKey.trim().length > 0);
   }
 
+  async fallbackResult(params) {
+    const out = await this.fallback.generateAsset(params);
+    return { ...out, fallbackUsed: true };
+  }
+
+  sanitizeParsedContent(baseline, parsed) {
+    const sanitized = { ...baseline };
+    for (const [key, baseVal] of Object.entries(baseline)) {
+      if (!(key in parsed)) continue;
+      const candidate = parsed[key];
+      if (key === 'hasEmailConsent' || key === 'fields') {
+        // Never allow LLM to strip required consent or break form field structure
+        continue;
+      }
+      if (Array.isArray(baseVal)) {
+        if (Array.isArray(candidate) && candidate.every((item) => typeof item === 'string')) {
+          sanitized[key] = candidate;
+        }
+      } else if (typeof baseVal === typeof candidate) {
+        sanitized[key] = candidate;
+      }
+    }
+    return sanitized;
+  }
+
   async generateAsset(params) {
     if (!this.isConfigured()) {
-      return this.fallback.generateAsset(params);
+      return this.fallbackResult(params);
     }
 
     const { assetType, brief } = params;
@@ -74,31 +99,29 @@ export class LLMGenerator extends TextGenerator {
       });
 
       if (!response.ok) {
-        return this.fallback.generateAsset(params);
+        return this.fallbackResult(params);
       }
 
       const data = await response.json();
       const raw = data?.choices?.[0]?.message?.content;
       if (!raw) {
-        return this.fallback.generateAsset(params);
+        return this.fallbackResult(params);
       }
 
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') {
-        return this.fallback.generateAsset(params);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return this.fallbackResult(params);
       }
 
       return {
         title: templateBaseline.title,
         provider: this.providerName,
-        content: {
-          ...templateBaseline.content,
-          ...parsed,
-        },
+        fallbackUsed: false,
+        content: this.sanitizeParsedContent(templateBaseline.content, parsed),
       };
     } catch {
       // Graceful fallback to offline TemplateGenerator
-      return this.fallback.generateAsset(params);
+      return this.fallbackResult(params);
     } finally {
       clearTimeout(timer);
     }

@@ -402,10 +402,9 @@ export async function updateRecommendations(req, res, next) {
       throw new AppError('No recommendations found. Generate recommendations first.', 400);
     }
 
-    const recMap = new Map(existingRecs.map((r) => [r.channelKey, r]));
     const updates = req.body.recommendations;
 
-    // Validate budgets and calculate totals before persisting
+    // Validate budgets, CPR, and calculate totals before persisting
     let proposedPaidBudget = 0;
     const prepared = existingRecs.map((doc) => {
       const incoming = updates.find((u) => u.channelKey === doc.channelKey);
@@ -416,6 +415,10 @@ export async function updateRecommendations(req, res, next) {
 
       if (budget < 0) {
         throw new AppError(`Budget for ${doc.channelName} cannot be negative.`, 400);
+      }
+
+      if (doc.isPaid && (!Number.isFinite(cpr) || cpr <= 0)) {
+        throw new AppError(`Cost per registration (CPR) for ${doc.channelName} must be greater than zero.`, 400);
       }
 
       const finalBudget = doc.isPaid ? budget : 0;

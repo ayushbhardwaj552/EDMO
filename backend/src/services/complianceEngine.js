@@ -31,7 +31,7 @@ function scanProhibitedPhrases(value, fieldPath, issues) {
     value.forEach((item, idx) => scanProhibitedPhrases(item, `${fieldPath}[${idx}]`, issues));
   } else if (value && typeof value === 'object') {
     Object.entries(value).forEach(([k, v]) => {
-      if (k === 'fields') return;
+      if (['name', 'type', 'required'].includes(k)) return;
       scanProhibitedPhrases(v, fieldPath ? `${fieldPath}.${k}` : k, issues);
     });
   }

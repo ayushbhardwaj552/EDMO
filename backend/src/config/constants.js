@@ -113,16 +113,20 @@ export const GOOGLE_DESCRIPTION_MAX = 90;
 
 export const PROHIBITED_PHRASES = [
   {
-    pattern: /\bguarantee[sd]?\s+(?:you\s+)?admission\b/i,
-    label: 'Guaranteed admission promise',
+    pattern: /\bguarantee[sd]?\s+(?:you\s+)?(?:admission|acceptance)\b/i,
+    label: 'Guaranteed admission or acceptance promise',
   },
   {
-    pattern: /\badmission\s+(?:is\s+)?guarantee[sd]?\b/i,
-    label: 'Guaranteed admission promise',
+    pattern: /\b(?:admission|acceptance)\s+(?:is\s+)?guarantee[sd]?\b/i,
+    label: 'Guaranteed admission or acceptance promise',
   },
   {
-    pattern: /\b100%\s+(?:admission|acceptance)(?:\s+rate|\s+guaranteed)?\b/i,
-    label: 'Guaranteed admission promise',
+    pattern: /\b100%\s+(?:admission|acceptance|job\s+placement|placement|employment)(?:\s+rate|\s+guaranteed)?\b/i,
+    label: 'Guaranteed admission or placement promise',
+  },
+  {
+    pattern: /\bwill\s+guarantee\s+(?:admission|acceptance|a\s+job|employment|scholarship|salary|placement)\b/i,
+    label: 'Guaranteed outcome promise',
   },
   {
     pattern: /\bguarantee[sd]?\s+(?:admission\s+)?results?\b/i,

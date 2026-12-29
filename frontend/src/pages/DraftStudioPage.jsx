@@ -496,7 +496,30 @@ export function DraftStudioPage() {
                               disabled={isLaunched}
                               onChange={(e) => {
                                 const checked = e.target.checked;
-                                updateField('hasEmailConsent', checked);
+                                setDraftContent((prev) => {
+                                  const existingFields = Array.isArray(prev.fields)
+                                    ? prev.fields
+                                    : [];
+                                  const withoutConsent = existingFields.filter(
+                                    (f) => f.name !== 'emailConsent'
+                                  );
+                                  const nextFields = checked
+                                    ? [
+                                        ...withoutConsent,
+                                        {
+                                          name: 'emailConsent',
+                                          label: 'Email Marketing Consent',
+                                          type: 'checkbox',
+                                          required: true,
+                                        },
+                                      ]
+                                    : withoutConsent;
+                                  return {
+                                    ...prev,
+                                    hasEmailConsent: checked,
+                                    fields: nextFields,
+                                  };
+                                });
                               }}
                               className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                             />
