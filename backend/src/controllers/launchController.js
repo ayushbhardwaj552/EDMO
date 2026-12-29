@@ -77,7 +77,7 @@ export async function launchCampaign(req, res, next) {
 
     // Rule 4: Registration form must exist and contain email consent
     const registrationForm = assets.find((a) => a.assetType === 'registration_form');
-    if (!registrationForm || registrationForm.content?.hasEmailConsent === false) {
+    if (!registrationForm || registrationForm.content?.hasEmailConsent !== true) {
       throw new AppError(
         'Cannot launch campaign: a compliant registration form with email marketing consent is required.',
         400
@@ -93,22 +93,38 @@ export async function launchCampaign(req, res, next) {
       status: 'Simulated Active',
     }));
 
-    campaign.status = CAMPAIGN_STATUSES.LAUNCHED;
-    campaign.launchedAt = new Date();
-    campaign.launchedBy = req.user._id;
-    campaign.launchedChannels = launchedChannels;
-    campaign.isSimulated = true;
-    await campaign.save();
+    // Atomic conditional update prevents concurrent duplicate launches
+    const launchedCampaign = await Campaign.findOneAndUpdate(
+      {
+        _id: campaign._id,
+        status: { $ne: CAMPAIGN_STATUSES.LAUNCHED },
+        launchedAt: null,
+      },
+      {
+        $set: {
+          status: CAMPAIGN_STATUSES.LAUNCHED,
+          launchedAt: new Date(),
+          launchedBy: req.user._id,
+          launchedChannels,
+          isSimulated: true,
+        },
+      },
+      { new: true }
+    );
+
+    if (!launchedCampaign) {
+      throw new AppError('This campaign has already been launched.', 409);
+    }
 
     await logAudit({
       user: req.user,
       action: AUDIT_ACTIONS.CAMPAIGN_LAUNCHED,
-      campaignId: campaign._id,
+      campaignId: launchedCampaign._id,
       metadata: {
         simulated: true,
         launchedChannels: launchedChannels.map((c) => c.channelName),
-        totalSelectedBudget: campaign.selectedBudget,
-        estimatedRegistrations: campaign.estimatedRegistrations,
+        totalSelectedBudget: launchedCampaign.selectedBudget,
+        estimatedRegistrations: launchedCampaign.estimatedRegistrations,
       },
     });
 
@@ -116,7 +132,7 @@ export async function launchCampaign(req, res, next) {
       success: true,
       message: 'Campaign launched successfully (simulation mode — no real ads purchased).',
       data: {
-        campaign,
+        campaign: launchedCampaign,
         launchedChannels,
         isSimulated: true,
       },

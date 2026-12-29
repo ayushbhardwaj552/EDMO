@@ -230,6 +230,16 @@ export async function updateCampaign(req, res, next) {
       throw new AppError('Campaign brief not found.', 404);
     }
 
+    const hadApprovedPlan = campaign.planApproved;
+    const deletedAssets = await CampaignAsset.countDocuments({ campaign: campaign._id });
+
+    if (data.totalBudget !== undefined && data.totalBudget < campaign.selectedBudget) {
+      throw new AppError(
+        `New total budget ($${data.totalBudget.toLocaleString()}) cannot be less than the currently selected channel budget ($${campaign.selectedBudget.toLocaleString()}). Adjust channel budgets first.`,
+        400
+      );
+    }
+
     if (data.title !== undefined) {
       campaign.title = data.title;
       brief.title = data.title;
@@ -256,6 +266,15 @@ export async function updateCampaign(req, res, next) {
       brief.totalBudget = data.totalBudget;
     }
 
+    // Invalidate plan approval and stale drafts when brief changes
+    if (hadApprovedPlan || deletedAssets > 0) {
+      campaign.planApproved = false;
+      campaign.planApprovedAt = null;
+      campaign.planApprovedBy = null;
+      campaign.status = CAMPAIGN_STATUSES.PLAN_READY;
+      await CampaignAsset.deleteMany({ campaign: campaign._id });
+    }
+
     await brief.save();
     await campaign.save();
 
@@ -263,12 +282,18 @@ export async function updateCampaign(req, res, next) {
       user: req.user,
       action: AUDIT_ACTIONS.BRIEF_UPDATED,
       campaignId: campaign._id,
-      metadata: { updatedFields: Object.keys(data) },
+      metadata: {
+        updatedFields: Object.keys(data),
+        approvalInvalidated: hadApprovedPlan,
+        staleAssetsRemoved: deletedAssets,
+      },
     });
 
     res.json({
       success: true,
-      message: 'Campaign brief updated.',
+      message: hadApprovedPlan
+        ? 'Campaign brief updated. Plan approval and previous drafts have been invalidated and must be re-approved.'
+        : 'Campaign brief updated.',
       data: { campaign, brief },
     });
   } catch (err) {
@@ -333,10 +358,17 @@ export async function generateRecommendations(req, res, next) {
       .filter((r) => r.selected)
       .reduce((sum, r) => sum + r.estimatedRegistrations, 0);
 
+    const staleAssetsRemoved = await CampaignAsset.countDocuments({ campaign: campaign._id });
+    if (staleAssetsRemoved > 0) {
+      await CampaignAsset.deleteMany({ campaign: campaign._id });
+    }
+
     campaign.selectedBudget = selectedBudget;
     campaign.estimatedRegistrations = estimatedRegistrations;
     campaign.selectedChannels = recommendations.filter((r) => r.selected).map((r) => r.channelKey);
     campaign.planApproved = false;
+    campaign.planApprovedAt = null;
+    campaign.planApprovedBy = null;
     campaign.status = CAMPAIGN_STATUSES.PLAN_READY;
     await campaign.save();
 
@@ -344,7 +376,7 @@ export async function generateRecommendations(req, res, next) {
       user: req.user,
       action: AUDIT_ACTIONS.RECOMMENDATIONS_GENERATED,
       campaignId: campaign._id,
-      metadata: { count: recommendations.length },
+      metadata: { count: recommendations.length, staleAssetsRemoved },
     });
 
     res.json({
@@ -428,16 +460,20 @@ export async function updateRecommendations(req, res, next) {
       }
     }
 
-    // If plan was previously approved and changed, reset planApproved status
+    // If plan was previously approved or assets exist, invalidate approval and stale drafts
     const wasApproved = campaign.planApproved;
+    const staleAssetsRemoved = await CampaignAsset.countDocuments({ campaign: campaign._id });
     campaign.selectedBudget = proposedPaidBudget;
     campaign.estimatedRegistrations = totalEstimatedRegistrations;
     campaign.selectedChannels = selectedChannels;
-    if (wasApproved) {
+    if (wasApproved || staleAssetsRemoved > 0) {
       campaign.planApproved = false;
       campaign.planApprovedAt = null;
       campaign.planApprovedBy = null;
       campaign.status = CAMPAIGN_STATUSES.PLAN_READY;
+      if (staleAssetsRemoved > 0) {
+        await CampaignAsset.deleteMany({ campaign: campaign._id });
+      }
     }
     await campaign.save();
 
@@ -454,6 +490,8 @@ export async function updateRecommendations(req, res, next) {
         selectedChannels,
         selectedBudget: proposedPaidBudget,
         estimatedRegistrations: totalEstimatedRegistrations,
+        approvalInvalidated: wasApproved,
+        staleAssetsRemoved,
       },
     });
 

@@ -156,7 +156,18 @@ export function DraftStudioPage() {
     if (!activeAsset) return;
     setActing(true);
     try {
-      // Persist latest edits first if needed
+      // Persist any unsaved edits first so approval always evaluates what is on screen
+      const isDirty =
+        JSON.stringify(draftContent) !== JSON.stringify(activeAsset.content || {});
+      if (isDirty) {
+        const saveRes = await assetApi.update(activeAsset._id, {
+          title: activeAsset.title,
+          content: draftContent,
+        });
+        setAssets((prev) => prev.map((a) => (a._id === saveRes.data._id ? saveRes.data : a)));
+        setDraftContent(saveRes.data.content);
+      }
+
       const res = await assetApi.approve(activeAsset._id);
       setAssets((prev) => prev.map((a) => (a._id === res.data._id ? res.data : a)));
       toast.success('Asset approved', `${activeAsset.title} passed compliance and is approved.`);
