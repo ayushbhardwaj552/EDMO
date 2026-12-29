@@ -47,7 +47,7 @@ EDMO 360 is a full-stack, JavaScript-only B2B SaaS application built for plannin
 
 - **Frontend:** React 18, Vite, JavaScript (JSX), Tailwind CSS, Lucide React, React Router v7, Axios, React Hook Form, Recharts
 - **Backend:** Node.js, Express.js (ES Modules), MongoDB, Mongoose, JWT, bcryptjs, Zod, Helmet, CORS, Morgan
-- **Testing:** Vitest, Supertest, MongoDB Memory Server (18 automated tests)
+- **Testing:** Vitest, Supertest, MongoDB Memory Server (25 automated tests)
 - **Deployment:** Vercel (frontend), Render (backend), MongoDB Atlas (database)
 
 ---
@@ -193,16 +193,16 @@ cd backend
 npm test
 ```
 
-18 tests verify:
-- Unauthorized access (`401`) and Advisor RBAC blocks (`403`) on create/approve endpoints
+25 tests verify:
+- Unauthorized access (`401`) and Advisor RBAC blocks (`403`) across every planner, asset, analytics, audit, and team endpoint
 - Self-registration privilege escalation protection
-- Budget overflow & negative budget rejections, zero-CPR safety
+- Budget overflow, negative budget, and paid-channel zero-CPR rejections
 - Google Search Ads 30-char headline & 90-char description limits
-- Prohibited promises detection (admission, scholarship, employment, salary)
+- Prohibited promises detection (admission, acceptance, scholarship, employment, salary, `100% job placement`) across ads, landing pages, and `registration_form.fields`
 - Registration form email consent enforcement
-- Approval reset on edit and regenerate
-- Launch blocked on pending assets, successful simulated launch when all approved, duplicate launch prevention (`409`)
-- Offline `TemplateGenerator` compliance & `AuditLog` immutability
+- Approval reset on asset edit and regenerate, plus plan invalidation & stale-asset cleanup on brief/channel/budget edits
+- Launch blocked on pending assets, atomic single-launch concurrency guard (`[200, 409]`), and duplicate launch prevention
+- Offline `TemplateGenerator` compliance, `LLMGenerator` fallback on API failure (`fallbackUsed: true`), and `AuditLog` immutability
 
 ---
 
@@ -217,7 +217,8 @@ npm test
 ## Key Engineering Decisions
 
 - **Offline-first TextGenerator:** Decouples campaign logic from external LLM providers via an abstract base class and factory pattern, ensuring reliable execution without API keys.
-- **Server-side authority:** Role checks, budget caps, compliance rules, and approval resets are strictly enforced inside Express controllers and middleware—never trusted from the client.
+- **Server-side authority & atomic launch:** Role checks, budget caps, CPR positivity, compliance rules, plan/asset invalidation on brief/channel edits, and approval resets live strictly in Express middleware/controllers. Launch uses an atomic `findOneAndUpdate` guard to prevent concurrent double-launches.
+- **Fail-fast production config:** `env.js` throws at startup if `NODE_ENV=production` and `JWT_SECRET` is unset.
 - **Transaction-safe fallback:** Automatically detects MongoDB replica-set support for transactions while working smoothly on standalone MongoDB instances.
 - **Immutable audit ledger:** Blocks `updateOne`, `updateMany`, `findOneAndUpdate`, `deleteOne`, and `deleteMany` at the Mongoose schema layer and exposes only `GET /api/audit-logs`.
 
