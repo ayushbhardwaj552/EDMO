@@ -5,7 +5,8 @@ import { createApp } from './app.js';
 async function bootstrap() {
   try {
     await connectDB(env.mongoUri);
-    console.log(`Connected to MongoDB at ${env.mongoUri}`);
+    const safeMongoHost = env.mongoUri.replace(/\/\/[^@]+@/, '//***:***@');
+    console.log(`Connected to MongoDB at ${safeMongoHost}`);
 
     const app = createApp();
     app.listen(env.port, () => {
