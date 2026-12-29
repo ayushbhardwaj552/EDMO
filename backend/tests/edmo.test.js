@@ -12,6 +12,7 @@ import { AuditLog } from '../src/models/AuditLog.js';
 import { ROLES, ASSET_STATUSES, CAMPAIGN_STATUSES } from '../src/config/constants.js';
 import { validateAssetCompliance } from '../src/services/complianceEngine.js';
 import { TemplateGenerator } from '../src/services/textGenerator/TemplateGenerator.js';
+import { LLMGenerator } from '../src/services/textGenerator/LLMGenerator.js';
 import { calculateEstimatedRegistrations } from '../src/services/recommendationEngine.js';
 
 let mongoServer;
@@ -464,5 +465,171 @@ describe('EDMO 360 — Approval Reset, Launch & Audit Logging', () => {
     ).rejects.toThrow(/immutable/i);
 
     await expect(AuditLog.deleteOne({ _id: log._id })).rejects.toThrow(/immutable/i);
+  });
+
+  it('19. Brief edit after plan approval invalidates approval and deletes stale assets', async () => {
+    const { campaignId } = await createCampaignWithApprovedPlan();
+    const genRes = await request(app)
+      .post(`/api/campaigns/${campaignId}/generate-assets`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({ provider: 'template' });
+    expect(genRes.status).toBe(201);
+
+    const editRes = await request(app)
+      .put(`/api/campaigns/${campaignId}`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({ targetAudience: 'Senior engineering managers and technical leads' });
+
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.data.campaign.planApproved).toBe(false);
+    expect(editRes.body.data.campaign.status).toBe(CAMPAIGN_STATUSES.PLAN_READY);
+
+    const assetsAfter = await CampaignAsset.find({ campaign: campaignId });
+    expect(assetsAfter.length).toBe(0);
+  });
+
+  it('20. Channel/budget edit after plan approval invalidates approval and deletes stale assets', async () => {
+    const { campaignId } = await createCampaignWithApprovedPlan();
+    await request(app)
+      .post(`/api/campaigns/${campaignId}/generate-assets`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({ provider: 'template' });
+
+    const updateRes = await request(app)
+      .put(`/api/campaigns/${campaignId}/recommendations`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({
+        recommendations: [
+          { channelKey: 'linkedin_ads', selected: true, budget: 1500, cpr: 45 },
+        ],
+      });
+
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.data.campaign.planApproved).toBe(false);
+    expect(updateRes.body.data.campaign.status).toBe(CAMPAIGN_STATUSES.PLAN_READY);
+
+    const assetsAfter = await CampaignAsset.find({ campaign: campaignId });
+    expect(assetsAfter.length).toBe(0);
+  });
+
+  it('21. Concurrent launch requests allow only one success and return 409 for the other', async () => {
+    const { campaignId } = await createCampaignWithApprovedPlan();
+    const genRes = await request(app)
+      .post(`/api/campaigns/${campaignId}/generate-assets`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({ provider: 'template' });
+
+    for (const asset of genRes.body.data) {
+      await request(app)
+        .post(`/api/assets/${asset._id}/approve`)
+        .set('Authorization', `Bearer ${marketingToken}`);
+    }
+
+    const [res1, res2] = await Promise.all([
+      request(app)
+        .post(`/api/campaigns/${campaignId}/launch`)
+        .set('Authorization', `Bearer ${marketingToken}`)
+        .send({ confirmed: true }),
+      request(app)
+        .post(`/api/campaigns/${campaignId}/launch`)
+        .set('Authorization', `Bearer ${marketingToken}`)
+        .send({ confirmed: true }),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+  });
+
+  it('22. Paid channel with zero CPR is rejected', async () => {
+    const createRes = await request(app)
+      .post('/api/campaigns')
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send(sampleBrief);
+    const campaignId = createRes.body.data.campaign._id;
+
+    const res = await request(app)
+      .put(`/api/campaigns/${campaignId}/recommendations`)
+      .set('Authorization', `Bearer ${marketingToken}`)
+      .send({
+        recommendations: [{ channelKey: 'meta_ads', selected: true, budget: 1000, cpr: 0 }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/CPR/i);
+  });
+
+  it('23. Prohibited phrases in registration_form fields and landing page are caught', () => {
+    const formCheck = validateAssetCompliance('registration_form', {
+      formTitle: 'Info Session Registration',
+      hasEmailConsent: true,
+      fields: [
+        { name: 'fullName', label: 'Full Name (Guarantees Admission)', type: 'text', required: true },
+        { name: 'emailConsent', label: 'Email Marketing Consent', type: 'checkbox', required: true },
+      ],
+    });
+    expect(formCheck.passed).toBe(false);
+
+    const landingCheck = validateAssetCompliance('landing_page', {
+      heroHeading: '100% job placement after graduation',
+      subheading: 'Join us online',
+      programDetails: 'We guarantee acceptance for attendees.',
+      eventInformation: 'April 15, 2027',
+      cta: 'Register Now',
+    });
+    expect(landingCheck.passed).toBe(false);
+    expect(landingCheck.issues.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('24. LLMGenerator falls back to TemplateGenerator on API error and sets fallbackUsed', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = async () => ({ ok: false, status: 500 });
+    try {
+      const llm = new LLMGenerator({ apiKey: 'test-fake-key-123' });
+      const out = await llm.generateAsset({
+        assetType: 'google_search_ad',
+        brief: sampleBrief,
+      });
+      expect(out.provider).toBe('template');
+      expect(out.fallbackUsed).toBe(true);
+      expect(out.content.headline.length).toBeLessThanOrEqual(30);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('25. Admissions Advisor receives 403 across EVERY planner, analytics, audit, and team endpoint', async () => {
+    const { campaignId } = await createCampaignWithApprovedPlan();
+    const fakeId = new mongoose.Types.ObjectId().toString();
+
+    const endpoints = [
+      ['get', '/api/campaigns'],
+      ['post', '/api/campaigns'],
+      ['get', `/api/campaigns/${campaignId}`],
+      ['put', `/api/campaigns/${campaignId}`],
+      ['delete', `/api/campaigns/${campaignId}`],
+      ['post', `/api/campaigns/${campaignId}/recommendations`],
+      ['put', `/api/campaigns/${campaignId}/recommendations`],
+      ['post', `/api/campaigns/${campaignId}/approve-plan`],
+      ['get', `/api/campaigns/${campaignId}/assets`],
+      ['post', `/api/campaigns/${campaignId}/generate-assets`],
+      ['post', `/api/campaigns/${campaignId}/launch`],
+      ['put', `/api/assets/${fakeId}`],
+      ['post', `/api/assets/${fakeId}/regenerate`],
+      ['post', `/api/assets/${fakeId}/validate`],
+      ['post', `/api/assets/${fakeId}/approve`],
+      ['post', `/api/assets/${fakeId}/reject`],
+      ['get', '/api/analytics/overview'],
+      ['get', '/api/analytics/campaigns'],
+      ['get', '/api/audit-logs'],
+      ['get', '/api/system/team'],
+    ];
+
+    for (const [method, url] of endpoints) {
+      const res = await request(app)
+        [method](url)
+        .set('Authorization', `Bearer ${advisorToken}`)
+        .send({});
+      expect(res.status, `${method.toUpperCase()} ${url} should return 403`).toBe(403);
+    }
   });
 });
