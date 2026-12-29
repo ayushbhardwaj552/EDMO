@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useMemo, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import {
   Share2,
@@ -59,6 +59,7 @@ function calcEstRegs(rec) {
 export function CampaignPlannerPage() {
   const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [step, setStep] = useState(1); // 1 = Brief Builder, 2 = Channel Recommendations
   const [creating, setCreating] = useState(false);
@@ -70,6 +71,7 @@ export function CampaignPlannerPage() {
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({
     defaultValues: {
@@ -87,26 +89,63 @@ export function CampaignPlannerPage() {
     },
   });
 
+  useEffect(() => {
+    const cid = searchParams.get('campaignId');
+    if (!cid) return;
+    campaignApi
+      .get(cid)
+      .then((res) => {
+        const c = res.data.campaign;
+        const b = res.data.brief || {};
+        setCampaign(c);
+        setRecommendations(res.data.recommendations || []);
+        reset({
+          title: c.title,
+          eventType: c.eventType,
+          program: c.program,
+          eventDate: b.eventDate ? new Date(b.eventDate).toISOString().slice(0, 10) : '',
+          eventTime: b.eventTime || '',
+          timeZone: b.timeZone || 'America/New_York',
+          targetAudience: b.targetAudience || '',
+          registrationGoal: c.registrationGoal,
+          totalBudget: c.totalBudget,
+          notes: b.notes || '',
+        });
+        setStep(2);
+      })
+      .catch(() => {
+        toast.error('Failed to load campaign', 'Could not fetch the requested campaign.');
+      });
+  }, [searchParams, reset, toast]);
+
   const onCreateBrief = async (values) => {
     setCreating(true);
     try {
-      const res = await campaignApi.create({
+      const payload = {
         ...values,
         registrationGoal: Number(values.registrationGoal),
         totalBudget: Number(values.totalBudget),
-      });
-      setCampaign(res.data.campaign);
-      setRecommendations(res.data.recommendations);
-      setStep(2);
-      toast.success(
-        'Brief saved & recommendations ready',
-        `Generated ${res.data.recommendations.length} channel options.`
-      );
+      };
+      if (campaign?._id) {
+        const res = await campaignApi.update(campaign._id, payload);
+        setCampaign(res.data.campaign);
+        setStep(2);
+        toast.success('Brief updated', res.message);
+      } else {
+        const res = await campaignApi.create(payload);
+        setCampaign(res.data.campaign);
+        setRecommendations(res.data.recommendations);
+        setStep(2);
+        toast.success(
+          'Brief saved & recommendations ready',
+          `Generated ${res.data.recommendations.length} channel options.`
+        );
+      }
     } catch (err) {
       const apiErrors = err.response?.data?.errors;
       const msg = apiErrors?.length
         ? apiErrors.map((e) => e.message).join(' ')
-        : err.response?.data?.message || 'Failed to create campaign brief.';
+        : err.response?.data?.message || 'Failed to save campaign brief.';
       toast.error('Validation error', msg);
     } finally {
       setCreating(false);
